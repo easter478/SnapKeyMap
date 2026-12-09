@@ -27,17 +27,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -103,7 +106,7 @@ fun SetupScreen(
             .isIgnoringBatteryOptimizations(context.packageName),
         notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
     )
-    val checksState by produceState<SetupChecks?>(null, resumes, lifecycle) {
+    val checks by produceState(remember { readChecks() }, resumes, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 value = readChecks()
@@ -111,7 +114,6 @@ fun SetupScreen(
             }
         }
     }
-    val checks = checksState ?: return
     var selectedMethod by rememberSaveable(config.grantMethod) {
         mutableStateOf(config.grantMethod ?: if (checks.shizukuRunning) GrantMethod.SHIZUKU else GrantMethod.ADB)
     }
@@ -156,7 +158,55 @@ fun SetupScreen(
         onPageChange(SetupPage.entries[page.ordinal + 1].name)
     }
 
-    SnapScaffold(title = "Set up SnapKey Map", onBack = if (page != SetupPage.METHOD) back else null) { padding ->
+    SnapScaffold(
+        title = "Set up SnapKey Map",
+        onBack = if (page != SetupPage.METHOD) back else null,
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (page != SetupPage.METHOD && !isDone(page)) {
+                        Text(
+                            when (page) {
+                                SetupPage.LOG_ACCESS -> if (checks.logs && config.grantMethod == GrantMethod.SHIZUKU) {
+                                    "Start Shizuku and allow SnapKey Map to continue."
+                                } else "Grant log access to continue."
+                                SetupPage.ACCESSIBILITY -> "Turn on accessibility to continue."
+                                SetupPage.BATTERY -> "Allow background operation to continue, or skip this step."
+                                SetupPage.NOTIFICATIONS -> "Allow notifications to continue, or skip this step."
+                                SetupPage.TEACH -> "Teach your Snap Key to continue."
+                                SetupPage.ACTIONS -> "Choose at least one action to finish."
+                                SetupPage.METHOD -> "Choose an access method to continue."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (optional) TextButton(onClick = {
+                            SnapEngine.store.update { it.copy(setupSkipped = it.setupSkipped + page) }
+                            next()
+                        }) { Text("Skip") }
+                        Button(
+                            enabled = page == SetupPage.METHOD || isDone(page),
+                            onClick = {
+                                if (page == SetupPage.ACTIONS) {
+                                    SnapEngine.store.update { it.copy(setupComplete = true) }
+                                    onFinish()
+                                } else next()
+                            },
+                        ) { Text(if (page == SetupPage.ACTIONS) "Finish" else "Next") }
+                    }
+                }
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(padding),
         ) {
@@ -260,8 +310,9 @@ fun SetupScreen(
                     SetupPage.ACTIONS -> {
                         Text("Tap a gesture to choose what it does. At least one action is needed. " +
                             "After finishing, try the key and check Last: on the home screen.")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Gesture.entries.forEach { gesture ->
+                        SettingsCard {
+                            Gesture.entries.forEachIndexed { index, gesture ->
+                                if (index > 0) HorizontalDivider()
                                 GestureRow(
                                     gesture = gesture,
                                     action = config.action(gesture),
@@ -287,44 +338,6 @@ fun SetupScreen(
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
-            }
-            if (page != SetupPage.METHOD && !isDone(page)) {
-                Text(
-                    when (page) {
-                        SetupPage.LOG_ACCESS -> if (checks.logs && config.grantMethod == GrantMethod.SHIZUKU) {
-                            "Start Shizuku and allow SnapKey Map to continue."
-                        } else "Grant log access to continue."
-                        SetupPage.ACCESSIBILITY -> "Turn on accessibility to continue."
-                        SetupPage.BATTERY -> "Allow background operation to continue, or skip this step."
-                        SetupPage.NOTIFICATIONS -> "Allow notifications to continue, or skip this step."
-                        SetupPage.TEACH -> "Teach your Snap Key to continue."
-                        SetupPage.ACTIONS -> "Choose at least one action to finish."
-                        SetupPage.METHOD -> "Choose an access method to continue."
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (page != SetupPage.METHOD) OutlinedButton(onClick = back) { Text("Back") }
-                if (optional) TextButton(onClick = {
-                    SnapEngine.store.update { it.copy(setupSkipped = it.setupSkipped + page) }
-                    next()
-                }) { Text("Skip") }
-                Button(
-                    enabled = page == SetupPage.METHOD || isDone(page),
-                    onClick = {
-                        if (page == SetupPage.ACTIONS) {
-                            SnapEngine.store.update { it.copy(setupComplete = true) }
-                            onFinish()
-                        } else next()
-                    },
-                ) { Text(if (page == SetupPage.ACTIONS) "Finish" else "Next") }
             }
         }
     }
