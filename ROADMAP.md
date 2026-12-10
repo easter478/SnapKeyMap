@@ -6,6 +6,17 @@ Have an idea? [Request a feature](https://github.com/heykay-47/SnapKeyMap/issues
 
 [F-Droid added SnapKey Map v1.2.0](https://f-droid.org/en/packages/com.heykay.snapkeymap/) on 30 November 2026. F-Droid reproduces the build from source and distributes the same developer-signed APK as GitHub Releases. You can switch download sources when you update without losing your mappings or log permission.
 
+## Delivered in v1.3.0
+
+More ways to customise the app, clearer prompts and better accessibility.
+
+- [x] **Themes.** Pick your phone's system colours (Android 12 and later) or a Blue, Green, Amber or Monochrome palette, choose light, dark or system, and turn on pure black for dark mode.
+- [x] **Access prompts.** While the phone is unlocked, actions that need Do Not Disturb access can open a dialog with a way to grant it. Trying an action that needs the accessibility service can open Settings from a similar prompt. **Don't ask again** isn't included in backups.
+- [x] **Silent explained.** Without Shizuku, Silent turns on Do Not Disturb. The preset editor, Help and the [troubleshooting guide](docs/troubleshooting.md#why-does-silent-turn-on-do-not-disturb) say why.
+- [x] **Consistent dialogs.** Shorter prompts and clearer button labels across settings and access dialogs. The Play Store fee prompt stacks its three choices.
+- [x] **Accessibility.** Improved status-card contrast, clearer TalkBack labels and teaching announcements, and more room for large text.
+- [x] **Updates and support.** About has a **Get updates** card for F-Droid and Obtainium. Help and About link the Telegram support group. **What's new** shows once after an update with release notes, and a one-time note asks for help with the Play Store fee.
+
 ## Delivered in v1.2.0
 
 Quality-of-life additions for everyday use. Behaviour on other firmware may differ.
