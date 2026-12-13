@@ -63,6 +63,9 @@ private fun actionKind(action: SnapAction): String = when (action) {
     is SnapAction.CallContact -> "Call a contact"
     is SnapAction.Device -> action.action.label
     is SnapAction.Ringer -> "Ringer: ${action.modes.joinToString(" → ") { it.label }}"
+    is SnapAction.TaskerTask -> "Run a Tasker task"
+    is SnapAction.ToggleApp -> "Open / leave an app"
+    is SnapAction.Timer -> "Start a timer"
 }
 
 private fun actionsSummary(config: Config): String = Gesture.entries.joinToString("\n") { gesture ->

@@ -17,6 +17,11 @@ data class SettingsBackup(
     val theme: ThemeMode,
     val themeColors: ThemeColors,
     val pureBlack: Boolean,
+    val shapeStyle: ShapeStyle = ShapeStyle.ROUNDED,
+    val cardStyle: CardStyle = CardStyle.FILLED,
+    val themeFont: ThemeFont = ThemeFont.SYSTEM,
+    val experimental: Boolean = false,
+    val exp: Experimental = Experimental(),
     val showConfirmations: Boolean,
     val keyEvent: LearnedKey?,
     val inputKey: InputKey?,
@@ -35,6 +40,11 @@ data class SettingsBackup(
         theme = theme,
         themeColors = themeColors,
         pureBlack = pureBlack,
+        shapeStyle = shapeStyle,
+        cardStyle = cardStyle,
+        themeFont = themeFont,
+        experimental = experimental,
+        exp = exp,
         showConfirmations = showConfirmations,
         keyEvent = keyEvent,
         inputKey = inputKey,
@@ -63,6 +73,11 @@ fun backupToJson(config: Config): String = JSONObject().apply {
     put("theme", config.theme.name)
     put("themeColors", config.themeColors.name)
     put("pureBlack", config.pureBlack)
+    put("shapeStyle", config.shapeStyle.name)
+    put("cardStyle", config.cardStyle.name)
+    put("themeFont", config.themeFont.name)
+    put("experimentalOn", config.experimental)
+    put("experimental", experimentalToJson(config.exp))
     put("showConfirmations", config.showConfirmations)
     put("key", JSONObject().apply {
         put("keyEvent", config.keyEvent?.let {
@@ -112,7 +127,10 @@ fun parseBackup(text: String): BackupResult = try {
         actions = actions,
         ringerPresets = loadRingerPresets(ringerPresetsToJson(presets), actions.values),
         unlockedOnly = json.getJSONArray("unlockedOnly").backupStrings().map { backupEnum<Gesture>(it, "gesture") }.toSet(),
-        pausedApps = json.getJSONArray("pausedApps").backupStrings().toSet(),
+        pausedApps = json.getJSONArray("pausedApps").backupStrings().toSet().also {
+            require(it.size <= MAX_PAUSED_APPS) { "The backup has more than $MAX_PAUSED_APPS paused apps." }
+            require(it.all(::isPackageName)) { "The backup has a paused app that isn't a package name." }
+        },
         doublePressWindowMs = json.backupLong("doublePressWindowMs"),
         holdMs = json.backupLong("holdMs"),
         theme = backupEnum<ThemeMode>(json.backupString("theme"), "theme"),
@@ -122,19 +140,35 @@ fun parseBackup(text: String): BackupResult = try {
             ThemeColors.entries.firstOrNull { it.name == name } ?: ThemeColors.WALLPAPER
         } else ThemeColors.WALLPAPER,
         pureBlack = if (json.has("pureBlack")) json.backupBoolean("pureBlack") else false,
+        // Added in 1.4. Older backups leave them out, and an unknown name falls back to the default.
+        shapeStyle = json.optionalBackupEnum("shapeStyle", ShapeStyle.ROUNDED),
+        cardStyle = json.optionalBackupEnum("cardStyle", CardStyle.FILLED),
+        themeFont = json.optionalBackupEnum("themeFont", ThemeFont.SYSTEM),
+        experimental = if (json.has("experimentalOn")) json.backupBoolean("experimentalOn") else false,
+        exp = if (json.has("experimental")) experimentalFromJson(json.getJSONObject("experimental"), strict = true)
+            else Experimental(),
         showConfirmations = json.backupBoolean("showConfirmations"),
         keyEvent = keyEvent,
         inputKey = key.backupNullableString("inputKey")?.let(::InputKey),
         logSignature = signature,
         logKeyCode = key.backupNullableString("logKeyCode"),
         holdRepeats = key.backupBoolean("holdRepeats"),
-        releaseGapMs = key.backupLong("releaseGapMs"),
+        releaseGapMs = key.backupLong("releaseGapMs").also {
+            require(it in RELEASE_GAP_RANGE) { "The backup's release gap is out of range." }
+        },
     ))
 } catch (_: JSONException) {
     BackupResult.Error("This file isn't a valid SnapKey Map backup. A required field is missing or malformed.")
 } catch (error: IllegalArgumentException) {
     BackupResult.Error(error.message ?: "This file isn't a valid SnapKey Map backup.")
 }
+
+private val PACKAGE_NAME = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
+
+internal fun isPackageName(name: String): Boolean = name.length <= 255 && PACKAGE_NAME.matches(name)
+
+private inline fun <reified T : Enum<T>> JSONObject.optionalBackupEnum(name: String, default: T): T =
+    if (!has(name)) default else backupString(name).let { value -> enumValues<T>().firstOrNull { it.name == value } ?: default }
 
 private inline fun <reified T : Enum<T>> backupEnum(name: String, field: String): T =
     enumValues<T>().firstOrNull { it.name == name }

@@ -46,9 +46,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -58,11 +59,8 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -113,6 +111,7 @@ import com.heykay.snapkeymap.bugReportUrl
 import com.heykay.snapkeymap.gatherReportInfo
 import com.heykay.snapkeymap.backupToJson
 import com.heykay.snapkeymap.parseBackup
+import com.heykay.snapkeymap.shownGestures
 import java.time.LocalDate
 import java.util.Date
 import kotlin.math.roundToInt
@@ -151,6 +150,7 @@ fun HomeScreen(
     onAbout: () -> Unit,
     onHelp: () -> Unit,
     onThemes: () -> Unit,
+    onExperimental: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val config by SnapEngine.store.config.collectAsStateWithLifecycle()
@@ -331,7 +331,7 @@ fun HomeScreen(
             item { SectionHeader("What the Snap Key does") }
             item {
                 SettingsCard {
-                    Gesture.entries.forEachIndexed { index, gesture ->
+                    config.shownGestures.forEachIndexed { index, gesture ->
                         if (index > 0) HorizontalDivider()
                         GestureRow(
                             gesture = gesture,
@@ -388,6 +388,34 @@ fun HomeScreen(
                         supportingContent = { Text("Pop-ups such as Vibrate or Do Not Disturb on. Errors always show.") },
                         trailingContent = { Switch(checked = config.showConfirmations, onCheckedChange = null) },
                     )
+                    HorizontalDivider()
+                    ListItem(
+                        modifier = Modifier.toggleable(
+                            value = config.experimental,
+                            role = Role.Switch,
+                            onValueChange = { on -> SnapEngine.store.update { it.copy(experimental = on) } },
+                        ),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("Experimental features") },
+                        leadingContent = { Icon(Icons.Rounded.Science, contentDescription = null) },
+                        supportingContent = {
+                            Text("Triple press, app actions, profiles, schedules, history and more. Not tested on every phone.")
+                        },
+                        trailingContent = { Switch(checked = config.experimental, onCheckedChange = null) },
+                    )
+                    if (config.experimental) {
+                        HorizontalDivider()
+                        ListItem(
+                            modifier = Modifier.clickable(onClick = onExperimental),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Experimental") },
+                            leadingContent = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                            supportingContent = {
+                                Text(config.exp.activeProfile?.let { "Profile: $it" } ?: "App actions, profiles, schedule, history")
+                            },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                        )
+                    }
                     HorizontalDivider()
                     ListItem(
                         modifier = Modifier.clickable { showPausedApps = true },
@@ -596,7 +624,8 @@ private fun TimingDialog(config: Config, onDismiss: () -> Unit) {
         },
     ) {
         Text("Double-press window: ${config.doublePressWindowMs} ms")
-        Slider(
+        BeadSlider(
+            bubble = "${config.doublePressWindowMs} ms",
             value = config.doublePressWindowMs.toFloat(),
             onValueChange = { value ->
                 SnapEngine.store.update { it.copy(doublePressWindowMs = (value / 25).roundToInt() * 25L) }
@@ -610,7 +639,8 @@ private fun TimingDialog(config: Config, onDismiss: () -> Unit) {
         )
         Text("How long a single press waits after release for another press.", style = MaterialTheme.typography.bodySmall)
         Text("Press and hold: ${config.holdMs} ms")
-        Slider(
+        BeadSlider(
+            bubble = "${config.holdMs} ms",
             value = config.holdMs.toFloat(),
             onValueChange = { value ->
                 SnapEngine.store.update { it.copy(holdMs = (value / 25).roundToInt() * 25L) }

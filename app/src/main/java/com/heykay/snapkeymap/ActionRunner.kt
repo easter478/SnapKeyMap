@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
@@ -42,7 +43,9 @@ object ActionRunner {
         runCatching { watchTorch(context.applicationContext) }
     }
 
-    fun run(context: Context, action: SnapAction, alwaysConfirm: Boolean = false) {
+    private var stopwatchStartMs: Long? = null
+
+    fun run(context: Context, action: SnapAction, alwaysConfirm: Boolean = false, foreground: String? = null) {
         try {
             when (action) {
                 SnapAction.NoAction -> Unit
@@ -54,18 +57,27 @@ object ActionRunner {
                 is SnapAction.OpenShortcut -> {
                     val intent = Intent.parseUri(action.intentUri, Intent.URI_INTENT_SCHEME).apply {
                         selector = null
+                        clipData = null
                         removeFlags(
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
                         )
                     }
-                    if (intent.action == Intent.ACTION_CALL) {
-                        toast(context, "Direct-dial shortcuts aren't supported. Use the dialer instead.")
-                    } else start(context, intent)
+                    val target = intent.component?.packageName ?: intent.`package`
+                    when {
+                        intent.action in DIRECT_CALL_ACTIONS ->
+                            toast(context, "Direct-dial shortcuts aren't supported. Use the dialer instead.")
+                        // A shortcut from a backup file must not reach SnapKey Map's own hidden screens.
+                        target == context.packageName || intent.data?.scheme == "file" ->
+                            toast(context, "This shortcut isn't allowed. Pick it again.")
+                        else -> start(context, intent)
+                    }
                 }
-                is SnapAction.OpenLink -> start(
+                is SnapAction.OpenLink -> if (!isSafeLink(action.url)) {
+                    toast(context, "This link isn't allowed. Set it again.")
+                } else start(
                     context,
-                    Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).addCategory(Intent.CATEGORY_BROWSABLE),
+                    Intent(Intent.ACTION_VIEW, Uri.parse(action.url.trim())).addCategory(Intent.CATEGORY_BROWSABLE),
                 )
                 is SnapAction.CallContact -> start(
                     context,
@@ -73,6 +85,15 @@ object ActionRunner {
                 )
                 is SnapAction.Device -> runDevice(context, action.action, alwaysConfirm)
                 is SnapAction.Ringer -> cycleRinger(context, action, alwaysConfirm)
+                is SnapAction.TaskerTask -> runTasker(context, action.task, alwaysConfirm)
+                is SnapAction.ToggleApp -> toggleApp(context, action, foreground)
+                is SnapAction.Timer -> start(
+                    context,
+                    Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, action.minutes * 60)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, "SnapKey Map")
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true),
+                )
             }
         } catch (e: ActivityNotFoundException) {
             toast(context, "No app can do that: ${action.label}")
@@ -127,7 +148,54 @@ object ActionRunner {
             DeviceAction.BLUETOOTH_SETTINGS -> start(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
             DeviceAction.NFC_PANEL -> start(context, Intent(Settings.Panel.ACTION_NFC))
             DeviceAction.INTERNET_PANEL -> start(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+            DeviceAction.STOPWATCH -> toggleStopwatch(context)
         }
+    }
+
+    /** Experimental. Press to start, press again to stop and see the time. */
+    private fun toggleStopwatch(context: Context) {
+        val started = stopwatchStartMs
+        if (started == null) {
+            stopwatchStartMs = android.os.SystemClock.elapsedRealtime()
+            toast(context, "Stopwatch started")
+        } else {
+            stopwatchStartMs = null
+            toast(context, "Stopwatch: " + formatStopwatch(android.os.SystemClock.elapsedRealtime() - started))
+        }
+    }
+
+    /** Experimental. Tasker's documented TaskerIntent broadcast; Tasker must allow external access. */
+    private fun runTasker(context: Context, task: String, alwaysConfirm: Boolean) {
+        val installed = TASKER_PACKAGES.firstOrNull {
+            runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess
+        }
+        if (installed == null) {
+            toast(context, "Tasker isn't installed")
+            return
+        }
+        context.sendBroadcast(
+            Intent(TASKER_ACTION_TASK).setPackage(installed)
+                .putExtra("version_number", "1.1")
+                .putExtra("task_name", task)
+                .putExtra("task_priority", 5),
+        )
+        confirm(context, "Tasker: $task", alwaysConfirm)
+    }
+
+    /** Experimental. Opens the app, or if it's already in front, switches back to the previous app. */
+    private fun toggleApp(context: Context, action: SnapAction.ToggleApp, foreground: String?) {
+        val service = SnapAccessibilityService.instance
+        if (foreground == action.packageName && service != null) {
+            // Two quick Recents presses switch to the previous app on most launchers.
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            Handler(Looper.getMainLooper()).postDelayed({
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            }, 250)
+            return
+        }
+        val intent = context.packageManager.getLaunchIntentForPackage(action.packageName)
+        if (intent == null) toast(context, "${action.appName} isn't installed any more")
+        else start(context, intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
     }
 
     private fun start(context: Context, intent: Intent) {
@@ -311,4 +379,17 @@ object ActionRunner {
         if (service != null) service.showMessage(text)
         else Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
+}
+
+internal const val TASKER_ACTION_TASK = "net.dinglisch.android.tasker.ACTION_TASK"
+private val TASKER_PACKAGES = listOf("net.dinglisch.android.taskerm", "net.dinglisch.android.tasker")
+
+internal fun formatStopwatch(ms: Long): String {
+    val totalTenths = (ms.coerceAtLeast(0) / 100)
+    val tenths = totalTenths % 10
+    val seconds = (totalTenths / 10) % 60
+    val minutes = (totalTenths / 600) % 60
+    val hours = totalTenths / 36000
+    return if (hours > 0) "%d:%02d:%02d.%d".format(hours, minutes, seconds, tenths)
+    else "%d:%02d.%d".format(minutes, seconds, tenths)
 }

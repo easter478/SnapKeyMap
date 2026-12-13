@@ -34,6 +34,9 @@ class SettingsBackupTest {
         theme = ThemeMode.DARK,
         themeColors = ThemeColors.AMBER,
         pureBlack = true,
+        shapeStyle = ShapeStyle.CUT,
+        cardStyle = CardStyle.OUTLINED,
+        themeFont = ThemeFont.SERIF,
         setupComplete = true,
         introSeen = true,
         playFeeAskSeen = true,
@@ -110,7 +113,7 @@ class SettingsBackupTest {
         assertFalse(older.pureBlack)
         assertEquals(ThemeMode.DARK, older.theme)
 
-        val unknown = parsed(json().put("themeColors", "PURPLE").toString()).applyTo(source)
+        val unknown = parsed(json().put("themeColors", "NOT_A_COLOUR").toString()).applyTo(source)
         assertEquals(ThemeColors.WALLPAPER, unknown.themeColors)
         assertTrue(unknown.pureBlack)
     }
@@ -148,9 +151,9 @@ class SettingsBackupTest {
     @Test
     fun rejectsUnknownGesturesEnumsAndActionKinds() {
         assertRejected(json().apply {
-            getJSONObject("actions").put("TRIPLE", JSONObject(SnapAction.NoAction.toJson()))
+            getJSONObject("actions").put("QUADRUPLE", JSONObject(SnapAction.NoAction.toJson()))
         }.toString())
-        assertRejected(json().put("unlockedOnly", JSONArray(listOf("TRIPLE"))).toString())
+        assertRejected(json().put("unlockedOnly", JSONArray(listOf("QUADRUPLE"))).toString())
         assertRejected(json().put("theme", "UNKNOWN").toString())
         assertRejected(json().apply {
             getJSONObject("actions").put("SINGLE", JSONObject().put("type", "unknown"))

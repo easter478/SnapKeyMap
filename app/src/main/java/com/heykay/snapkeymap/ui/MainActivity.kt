@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import com.heykay.snapkeymap.AccessPrompts
 import com.heykay.snapkeymap.Gesture
+import com.heykay.snapkeymap.PickTarget
 import com.heykay.snapkeymap.SnapEngine
 
 class MainActivity : ComponentActivity() {
@@ -59,12 +60,17 @@ private fun SnapKeyMapApp() {
     var setupPage by rememberSaveable { mutableStateOf<String?>(null) }
     // Keeps each screen's saved state, such as Home's scroll and Help's open sections, while another screen shows.
     val screens = rememberSaveableStateHolder()
+    // App and screen-off pickers go back to the Experimental page they came from.
+    val goExperimental = {
+        screens.removeState(route)
+        route = "experimental"
+    }
     val goHome = {
         // A picker and Log access open fresh each time, without the last search or message.
-        if (route.startsWith("pick:") || route == "log-access") screens.removeState(route)
+        if (route.startsWith("pick") || route == "log-access") screens.removeState(route)
         route = "home"
     }
-    if (route != "home" && route != "intro") BackHandler(onBack = goHome)
+    if (route != "home" && route != "intro") BackHandler(onBack = if (route.startsWith("pick-")) goExperimental else goHome)
 
     val screen = if (route == "home" && !config.setupComplete) "setup" else route
     screens.SaveableStateProvider(screen) {
@@ -92,6 +98,26 @@ private fun SnapKeyMapApp() {
                 gesture = Gesture.valueOf(route.removePrefix("pick:")),
                 onDone = goHome,
             )
+            route.startsWith("pick-off:") -> ActionPickerScreen(
+                gesture = Gesture.valueOf(route.removePrefix("pick-off:")),
+                onDone = goExperimental,
+                target = PickTarget.ScreenOff,
+            )
+            route.startsWith("pick-app:") -> {
+                // pick-app:<gesture>:<package>:<label>
+                val parts = route.removePrefix("pick-app:").split(':', limit = 3)
+                ActionPickerScreen(
+                    gesture = Gesture.valueOf(parts[0]),
+                    onDone = goExperimental,
+                    target = PickTarget.App(parts[1], parts.getOrElse(2) { parts[1] }),
+                )
+            }
+            route == "experimental" -> if (config.experimental) ExperimentalScreen(
+                onDone = goHome,
+                onPickApp = { gesture, pkg, label -> route = "pick-app:${gesture.name}:$pkg:$label" },
+                onPickScreenOff = { route = "pick-off:${it.name}" },
+                onPickNormal = { route = "pick:${it.name}" },
+            ) else LaunchedEffect(Unit) { goHome() }
             !config.setupComplete -> SetupScreen(
                 pageName = setupPage,
                 onPageChange = { setupPage = it },
@@ -106,6 +132,7 @@ private fun SnapKeyMapApp() {
                 onAbout = { route = "about" },
                 onHelp = { route = "help" },
                 onThemes = { route = "themes" },
+                onExperimental = { route = "experimental" },
             )
         }
     }

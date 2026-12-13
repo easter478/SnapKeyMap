@@ -6,7 +6,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.heykay.snapkeymap.CardStyle
+import com.heykay.snapkeymap.ShapeStyle
+import com.heykay.snapkeymap.ThemeFont
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -41,7 +56,92 @@ val ThemeColors.label: String
         ThemeColors.GREEN -> "Green"
         ThemeColors.AMBER -> "Amber"
         ThemeColors.MONO -> "Monochrome"
+        ThemeColors.PURPLE -> "Purple"
+        ThemeColors.ROSE -> "Rose"
+        ThemeColors.RED -> "Red"
+        ThemeColors.TEAL -> "Teal"
     }
+
+val ShapeStyle.label: String
+    get() = when (this) {
+        ShapeStyle.ROUNDED -> "Rounded"
+        ShapeStyle.SOFT -> "Soft"
+        ShapeStyle.SQUARE -> "Square"
+        ShapeStyle.CUT -> "Cut corners"
+    }
+
+val ShapeStyle.description: String
+    get() = when (this) {
+        ShapeStyle.ROUNDED -> "Pill buttons and round cards (Material default)"
+        ShapeStyle.SOFT -> "Gently rounded buttons and cards"
+        ShapeStyle.SQUARE -> "Sharp, nearly square corners"
+        ShapeStyle.CUT -> "Angled corners"
+    }
+
+val CardStyle.label: String
+    get() = when (this) {
+        CardStyle.FILLED -> "Filled"
+        CardStyle.OUTLINED -> "Outlined"
+        CardStyle.ELEVATED -> "Raised"
+    }
+
+val ThemeFont.label: String
+    get() = when (this) {
+        ThemeFont.SYSTEM -> "System"
+        ThemeFont.SERIF -> "Serif"
+        ThemeFont.MONO -> "Monospace"
+    }
+
+/** Shape and card choices that Material's own theme can't carry, read by the app's buttons and cards. */
+@Immutable
+data class SnapStyle(val buttonShape: Shape, val cardStyle: CardStyle)
+
+val LocalSnapStyle = staticCompositionLocalOf { SnapStyle(CircleShape, CardStyle.FILLED) }
+
+fun buttonShape(style: ShapeStyle): Shape = when (style) {
+    ShapeStyle.ROUNDED -> CircleShape
+    ShapeStyle.SOFT -> RoundedCornerShape(14.dp)
+    ShapeStyle.SQUARE -> RoundedCornerShape(4.dp)
+    ShapeStyle.CUT -> CutCornerShape(10.dp)
+}
+
+fun themeShapes(style: ShapeStyle): Shapes = when (style) {
+    ShapeStyle.ROUNDED -> Shapes()
+    ShapeStyle.SOFT -> Shapes(
+        extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp),
+        large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(24.dp),
+    )
+    ShapeStyle.SQUARE -> Shapes(
+        extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(4.dp), medium = RoundedCornerShape(6.dp),
+        large = RoundedCornerShape(8.dp), extraLarge = RoundedCornerShape(10.dp),
+    )
+    ShapeStyle.CUT -> Shapes(
+        extraSmall = CutCornerShape(4.dp), small = CutCornerShape(6.dp), medium = CutCornerShape(10.dp),
+        large = CutCornerShape(14.dp), extraLarge = CutCornerShape(18.dp),
+    )
+}
+
+private val DefaultTypography = Typography()
+
+fun themeTypography(font: ThemeFont): Typography {
+    val family = when (font) {
+        ThemeFont.SYSTEM -> return DefaultTypography
+        ThemeFont.SERIF -> FontFamily.Serif
+        ThemeFont.MONO -> FontFamily.Monospace
+    }
+    return with(DefaultTypography) {
+        Typography(
+            displayLarge = displayLarge.copy(fontFamily = family), displayMedium = displayMedium.copy(fontFamily = family),
+            displaySmall = displaySmall.copy(fontFamily = family), headlineLarge = headlineLarge.copy(fontFamily = family),
+            headlineMedium = headlineMedium.copy(fontFamily = family), headlineSmall = headlineSmall.copy(fontFamily = family),
+            titleLarge = titleLarge.copy(fontFamily = family), titleMedium = titleMedium.copy(fontFamily = family),
+            titleSmall = titleSmall.copy(fontFamily = family), bodyLarge = bodyLarge.copy(fontFamily = family),
+            bodyMedium = bodyMedium.copy(fontFamily = family), bodySmall = bodySmall.copy(fontFamily = family),
+            labelLarge = labelLarge.copy(fontFamily = family), labelMedium = labelMedium.copy(fontFamily = family),
+            labelSmall = labelSmall.copy(fontFamily = family),
+        )
+    }
+}
 
 val availableThemeColors: List<ThemeColors> =
     ThemeColors.entries.filter { shownThemeColors(it, Build.VERSION.SDK_INT) == it }
@@ -76,10 +176,17 @@ fun themeColorScheme(colors: ThemeColors, dark: Boolean, pureBlack: Boolean): Co
 
 @Composable
 fun SnapTheme(config: Config, content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = themeColorScheme(config.themeColors, resolveDark(config.theme), config.pureBlack),
-        content = content,
-    )
+    val style = remember(config.shapeStyle, config.cardStyle) {
+        SnapStyle(buttonShape(config.shapeStyle), config.cardStyle)
+    }
+    CompositionLocalProvider(LocalSnapStyle provides style) {
+        MaterialTheme(
+            colorScheme = themeColorScheme(config.themeColors, resolveDark(config.theme), config.pureBlack),
+            shapes = remember(config.shapeStyle) { themeShapes(config.shapeStyle) },
+            typography = remember(config.themeFont) { themeTypography(config.themeFont) },
+            content = content,
+        )
+    }
 }
 
 private fun presetScheme(colors: ThemeColors, dark: Boolean): ColorScheme = when (colors) {
@@ -205,6 +312,130 @@ private fun presetScheme(colors: ThemeColors, dark: Boolean): ColorScheme = when
             outlineVariant = Color(0xFFC6C6C6), scrim = Color(0xFF000000), surfaceBright = Color(0xFFF9F9F9),
             surfaceContainer = Color(0xFFEEEEEE), surfaceContainerHigh = Color(0xFFE8E8E8), surfaceContainerHighest = Color(0xFFE2E2E2),
             surfaceContainerLow = Color(0xFFF3F3F3), surfaceContainerLowest = Color(0xFFFFFFFF), surfaceDim = Color(0xFFDADADA),
+        )
+    }
+    ThemeColors.PURPLE -> if (dark) {
+        darkColorScheme(
+            primary = Color(0xFFD0BCFF), onPrimary = Color(0xFF381E72), primaryContainer = Color(0xFF4F378B),
+            onPrimaryContainer = Color(0xFFEADDFF), inversePrimary = Color(0xFF6750A4), secondary = Color(0xFFCCC2DC),
+            onSecondary = Color(0xFF332D41), secondaryContainer = Color(0xFF4A4458), onSecondaryContainer = Color(0xFFE8DEF8),
+            tertiary = Color(0xFFEFB8C8), onTertiary = Color(0xFF492532), tertiaryContainer = Color(0xFF633B48),
+            onTertiaryContainer = Color(0xFFFFD8E4), background = Color(0xFF141218), onBackground = Color(0xFFE6E0E9),
+            surface = Color(0xFF141218), onSurface = Color(0xFFE6E0E9), surfaceVariant = Color(0xFF49454F),
+            onSurfaceVariant = Color(0xFFCAC4D0), surfaceTint = Color(0xFFD0BCFF), inverseSurface = Color(0xFFE6E0E9),
+            inverseOnSurface = Color(0xFF322F35), error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6), outline = Color(0xFF938F99),
+            outlineVariant = Color(0xFF49454F), scrim = Color(0xFF000000), surfaceBright = Color(0xFF3B383E),
+            surfaceContainer = Color(0xFF211F26), surfaceContainerHigh = Color(0xFF2B2930), surfaceContainerHighest = Color(0xFF36343B),
+            surfaceContainerLow = Color(0xFF1D1B20), surfaceContainerLowest = Color(0xFF0F0D13), surfaceDim = Color(0xFF141218),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF6750A4), onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFEADDFF),
+            onPrimaryContainer = Color(0xFF4F378B), inversePrimary = Color(0xFFD0BCFF), secondary = Color(0xFF625B71),
+            onSecondary = Color(0xFFFFFFFF), secondaryContainer = Color(0xFFE8DEF8), onSecondaryContainer = Color(0xFF4A4458),
+            tertiary = Color(0xFF7D5260), onTertiary = Color(0xFFFFFFFF), tertiaryContainer = Color(0xFFFFD8E4),
+            onTertiaryContainer = Color(0xFF633B48), background = Color(0xFFFEF7FF), onBackground = Color(0xFF1D1B20),
+            surface = Color(0xFFFEF7FF), onSurface = Color(0xFF1D1B20), surfaceVariant = Color(0xFFE7E0EC),
+            onSurfaceVariant = Color(0xFF49454F), surfaceTint = Color(0xFF6750A4), inverseSurface = Color(0xFF322F35),
+            inverseOnSurface = Color(0xFFF5EFF7), error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF79747E),
+            outlineVariant = Color(0xFFCAC4D0), scrim = Color(0xFF000000), surfaceBright = Color(0xFFFEF7FF),
+            surfaceContainer = Color(0xFFF3EDF7), surfaceContainerHigh = Color(0xFFECE6F0), surfaceContainerHighest = Color(0xFFE6E0E9),
+            surfaceContainerLow = Color(0xFFF7F2FA), surfaceContainerLowest = Color(0xFFFFFFFF), surfaceDim = Color(0xFFDED8E1),
+        )
+    }
+    ThemeColors.ROSE -> if (dark) {
+        darkColorScheme(
+            primary = Color(0xFFFDAFC7), onPrimary = Color(0xFF61033A), primaryContainer = Color(0xFF7D214F),
+            onPrimaryContainer = Color(0xFFFFD9E0), inversePrimary = Color(0xFF983D66), secondary = Color(0xFFDEBEC4),
+            onSecondary = Color(0xFF402930), secondaryContainer = Color(0xFF584047), onSecondaryContainer = Color(0xFFFADAE0),
+            tertiary = Color(0xFFF0BCA9), onTertiary = Color(0xFF4A271B), tertiaryContainer = Color(0xFF643E30),
+            onTertiaryContainer = Color(0xFFFFDBCF), background = Color(0xFF181113), onBackground = Color(0xFFECDFDF),
+            surface = Color(0xFF181113), onSurface = Color(0xFFECDFDF), surfaceVariant = Color(0xFF504346),
+            onSurfaceVariant = Color(0xFFD2C2C4), surfaceTint = Color(0xFFFDAFC7), inverseSurface = Color(0xFFECDFDF),
+            inverseOnSurface = Color(0xFF362E2F), error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6), outline = Color(0xFF9A8D90),
+            outlineVariant = Color(0xFF504346), scrim = Color(0xFF000000), surfaceBright = Color(0xFF3F3738),
+            surfaceContainer = Color(0xFF261E20), surfaceContainerHigh = Color(0xFF30282A), surfaceContainerHighest = Color(0xFF3B3335),
+            surfaceContainerLow = Color(0xFF201A1B), surfaceContainerLowest = Color(0xFF130C0E), surfaceDim = Color(0xFF181113),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF983D66), onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFFFD9E0),
+            onPrimaryContainer = Color(0xFF7D214F), inversePrimary = Color(0xFFFDAFC7), secondary = Color(0xFF71575E),
+            onSecondary = Color(0xFFFFFFFF), secondaryContainer = Color(0xFFFADAE0), onSecondaryContainer = Color(0xFF584047),
+            tertiary = Color(0xFF7E5546), onTertiary = Color(0xFFFFFFFF), tertiaryContainer = Color(0xFFFFDBCF),
+            onTertiaryContainer = Color(0xFF643E30), background = Color(0xFFFFF8F7), onBackground = Color(0xFF201A1B),
+            surface = Color(0xFFFFF8F7), onSurface = Color(0xFF201A1B), surfaceVariant = Color(0xFFEFDFE0),
+            onSurfaceVariant = Color(0xFF504346), surfaceTint = Color(0xFF983D66), inverseSurface = Color(0xFF362E2F),
+            inverseOnSurface = Color(0xFFFAEEEE), error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF807374),
+            outlineVariant = Color(0xFFD2C2C4), scrim = Color(0xFF000000), surfaceBright = Color(0xFFFFF8F7),
+            surfaceContainer = Color(0xFFF9ECED), surfaceContainerHigh = Color(0xFFF2E5E6), surfaceContainerHighest = Color(0xFFECDFDF),
+            surfaceContainerLow = Color(0xFFFCF1F2), surfaceContainerLowest = Color(0xFFFFFFFF), surfaceDim = Color(0xFFE4D7D7),
+        )
+    }
+    ThemeColors.RED -> if (dark) {
+        darkColorScheme(
+            primary = Color(0xFFFFB3A4), onPrimary = Color(0xFF67000D), primaryContainer = Color(0xFF842220),
+            onPrimaryContainer = Color(0xFFFFDBD1), inversePrimary = Color(0xFF9F3E37), secondary = Color(0xFFDEC0B7),
+            onSecondary = Color(0xFF412A26), secondaryContainer = Color(0xFF59413C), onSecondaryContainer = Color(0xFFFADCD3),
+            tertiary = Color(0xFFE3C499), onTertiary = Color(0xFF432D0C), tertiaryContainer = Color(0xFF5B4422),
+            onTertiaryContainer = Color(0xFFF7E0C3), background = Color(0xFF181110), onBackground = Color(0xFFEBE0DB),
+            surface = Color(0xFF181110), onSurface = Color(0xFFEBE0DB), surfaceVariant = Color(0xFF504441),
+            onSurfaceVariant = Color(0xFFD2C3BE), surfaceTint = Color(0xFFFFB3A4), inverseSurface = Color(0xFFEBE0DB),
+            inverseOnSurface = Color(0xFF362F2C), error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6), outline = Color(0xFF9A8E8B),
+            outlineVariant = Color(0xFF504441), scrim = Color(0xFF000000), surfaceBright = Color(0xFF3F3835),
+            surfaceContainer = Color(0xFF261E1C), surfaceContainerHigh = Color(0xFF302826), surfaceContainerHighest = Color(0xFF3B3331),
+            surfaceContainerLow = Color(0xFF201B19), surfaceContainerLowest = Color(0xFF130C0B), surfaceDim = Color(0xFF181110),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF9F3E37), onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFFFDBD1),
+            onPrimaryContainer = Color(0xFF842220), inversePrimary = Color(0xFFFFB3A4), secondary = Color(0xFF725852),
+            onSecondary = Color(0xFFFFFFFF), secondaryContainer = Color(0xFFFADCD3), onSecondaryContainer = Color(0xFF59413C),
+            tertiary = Color(0xFF755C38), onTertiary = Color(0xFFFFFFFF), tertiaryContainer = Color(0xFFF7E0C3),
+            onTertiaryContainer = Color(0xFF5B4422), background = Color(0xFFFFF8F4), onBackground = Color(0xFF201B19),
+            surface = Color(0xFFFFF8F4), onSurface = Color(0xFF201B19), surfaceVariant = Color(0xFFEEE0DA),
+            onSurfaceVariant = Color(0xFF504441), surfaceTint = Color(0xFF9F3E37), inverseSurface = Color(0xFF362F2C),
+            inverseOnSurface = Color(0xFFF9EFEA), error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF7F736F),
+            outlineVariant = Color(0xFFD2C3BE), scrim = Color(0xFF000000), surfaceBright = Color(0xFFFFF8F4),
+            surfaceContainer = Color(0xFFF9EDE8), surfaceContainerHigh = Color(0xFFF2E6E1), surfaceContainerHighest = Color(0xFFEBE0DB),
+            surfaceContainerLow = Color(0xFFFBF2EE), surfaceContainerLowest = Color(0xFFFFFFFF), surfaceDim = Color(0xFFE3D8D3),
+        )
+    }
+    ThemeColors.TEAL -> if (dark) {
+        darkColorScheme(
+            primary = Color(0xFF78DDDB), onPrimary = Color(0xFF013D39), primaryContainer = Color(0xFF025652),
+            onPrimaryContainer = Color(0xFFC0EEF0), inversePrimary = Color(0xFF02716D), secondary = Color(0xFFACCFD1),
+            onSecondary = Color(0xFF193736), secondaryContainer = Color(0xFF314E4D), onSecondaryContainer = Color(0xFFC8EBED),
+            tertiary = Color(0xFFAACDF4), onTertiary = Color(0xFF19344E), tertiaryContainer = Color(0xFF304B68),
+            onTertiaryContainer = Color(0xFFD0E7FF), background = Color(0xFF0D1515), onBackground = Color(0xFFD9E5E8),
+            surface = Color(0xFF0D1515), onSurface = Color(0xFFD9E5E8), surfaceVariant = Color(0xFF3D4A4B),
+            onSurfaceVariant = Color(0xFFBACACC), surfaceTint = Color(0xFF78DDDB), inverseSurface = Color(0xFFD9E5E8),
+            inverseOnSurface = Color(0xFF2A3233), error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6), outline = Color(0xFF879495),
+            outlineVariant = Color(0xFF3D4A4B), scrim = Color(0xFF000000), surfaceBright = Color(0xFF333B3C),
+            surfaceContainer = Color(0xFF192222), surfaceContainerHigh = Color(0xFF232C2C), surfaceContainerHighest = Color(0xFF2E3737),
+            surfaceContainerLow = Color(0xFF171E1E), surfaceContainerLowest = Color(0xFF081010), surfaceDim = Color(0xFF0D1515),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF02716D), onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFC0EEF0),
+            onPrimaryContainer = Color(0xFF025652), inversePrimary = Color(0xFF78DDDB), secondary = Color(0xFF476666),
+            onSecondary = Color(0xFFFFFFFF), secondaryContainer = Color(0xFFC8EBED), onSecondaryContainer = Color(0xFF314E4D),
+            tertiary = Color(0xFF466382), onTertiary = Color(0xFFFFFFFF), tertiaryContainer = Color(0xFFD0E7FF),
+            onTertiaryContainer = Color(0xFF304B68), background = Color(0xFFF2FCFF), onBackground = Color(0xFF171E1E),
+            surface = Color(0xFFF2FCFF), onSurface = Color(0xFF171E1E), surfaceVariant = Color(0xFFD6E7E9),
+            onSurfaceVariant = Color(0xFF3D4A4B), surfaceTint = Color(0xFF02716D), inverseSurface = Color(0xFF2A3233),
+            inverseOnSurface = Color(0xFFE9F4F7), error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF6C797B),
+            outlineVariant = Color(0xFFBACACC), scrim = Color(0xFF000000), surfaceBright = Color(0xFFF2FCFF),
+            surfaceContainer = Color(0xFFE5F3F5), surfaceContainerHigh = Color(0xFFDEECEE), surfaceContainerHighest = Color(0xFFD9E5E8),
+            surfaceContainerLow = Color(0xFFECF7F9), surfaceContainerLowest = Color(0xFFFFFFFF), surfaceDim = Color(0xFFD1DDE0),
         )
     }
 }

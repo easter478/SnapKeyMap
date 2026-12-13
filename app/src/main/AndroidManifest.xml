@@ -10,8 +10,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Experimental "Start a timer" action: lets the clock app start a countdown without opening. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Experimental "Run a Tasker task" action. Tasker grants it only if the user allows external access. -->
+    <uses-permission android:name="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS" />
 
     <queries>
+        <!-- Experimental Tasker action: checks that Tasker is installed. -->
+        <package android:name="net.dinglisch.android.taskerm" />
+        <package android:name="net.dinglisch.android.tasker" />
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
         <!-- Apps the user can pick to open. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -100,5 +110,21 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service" />
         </service>
+        <!-- Experimental profile widget. Taps go to the non-exported switch receiver below. -->
+        <receiver
+            android:name=".ProfileWidget"
+            android:label="@string/profile_widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/profile_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ProfileWidget$SwitchReceiver"
+            android:exported="false" />
     </application>
 </manifest>

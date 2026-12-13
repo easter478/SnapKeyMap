@@ -9,9 +9,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
+import org.json.JSONObject
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
-enum class ThemeColors { WALLPAPER, BLUE, GREEN, AMBER, MONO }
+enum class ThemeColors { WALLPAPER, BLUE, GREEN, AMBER, MONO, PURPLE, ROSE, RED, TEAL }
+/** The corner shape of buttons, cards, dialogs and sheets. */
+enum class ShapeStyle { ROUNDED, SOFT, SQUARE, CUT }
+/** How settings cards and tip cards stand out from the background. */
+enum class CardStyle { FILLED, OUTLINED, ELEVATED }
+enum class ThemeFont { SYSTEM, SERIF, MONO }
 enum class GrantMethod { SHIZUKU, ADB }
 enum class SetupPage { METHOD, LOG_ACCESS, ACCESSIBILITY, BATTERY, NOTIFICATIONS, TEACH, ACTIONS }
 
@@ -36,6 +42,12 @@ data class Config(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val themeColors: ThemeColors = ThemeColors.WALLPAPER,
     val pureBlack: Boolean = false,
+    val shapeStyle: ShapeStyle = ShapeStyle.ROUNDED,
+    val cardStyle: CardStyle = CardStyle.FILLED,
+    val themeFont: ThemeFont = ThemeFont.SYSTEM,
+    /** Shows the Experimental page and its features. Off, they're hidden and have no effect. */
+    val experimental: Boolean = false,
+    val exp: Experimental = Experimental(),
     val setupComplete: Boolean = false,
     val introSeen: Boolean = false,
     /** Local to this phone, so backups leave it out. */
@@ -54,6 +66,10 @@ data class Config(
 
     fun action(gesture: Gesture): SnapAction = actions[gesture] ?: SnapAction.NoAction
 }
+
+/** Learned release gaps are 150 to 450 ms; this wider range still stops a bad backup from freezing detection. */
+internal val RELEASE_GAP_RANGE = 100L..1000L
+internal const val MAX_PAUSED_APPS = 500
 
 internal val DEFAULT_RINGER_PRESETS = listOf(RingerMode.entries.toList())
 
@@ -137,6 +153,9 @@ class ConfigStore internal constructor(
     private fun bounded(config: Config) = config.copy(
         doublePressWindowMs = config.doublePressWindowMs.coerceIn(200L, 600L),
         holdMs = config.holdMs.coerceIn(300L, 1200L),
+        releaseGapMs = config.releaseGapMs.coerceIn(RELEASE_GAP_RANGE),
+        pausedApps = if (config.pausedApps.size <= MAX_PAUSED_APPS) config.pausedApps
+            else config.pausedApps.take(MAX_PAUSED_APPS).toSet(),
     )
 
     private fun load(): Config {
@@ -166,12 +185,19 @@ class ConfigStore internal constructor(
                 KeySignature(tag, message, prefs.getString("log_uid", null)?.let(::normalizeLogUid))
             } else null,
             holdRepeats = prefs.getBoolean("hold_repeats", true),
-            releaseGapMs = prefs.getLong("release_gap", DEFAULT_RELEASE_GAP_MS),
+            releaseGapMs = prefs.getLong("release_gap", DEFAULT_RELEASE_GAP_MS).coerceIn(RELEASE_GAP_RANGE),
             doublePressWindowMs = prefs.getLong("double_press_window", 350L).coerceIn(200L, 600L),
             holdMs = prefs.getLong("hold_ms", 650L).coerceIn(300L, 1200L),
             theme = ThemeMode.entries.firstOrNull { it.name == theme } ?: ThemeMode.SYSTEM,
             themeColors = ThemeColors.entries.firstOrNull { it.name == themeColors } ?: ThemeColors.WALLPAPER,
             pureBlack = prefs.getBoolean("pure_black", false),
+            shapeStyle = prefEnum("shape_style", ShapeStyle.ROUNDED),
+            cardStyle = prefEnum("card_style", CardStyle.FILLED),
+            themeFont = prefEnum("theme_font", ThemeFont.SYSTEM),
+            experimental = prefs.getBoolean("experimental", false),
+            exp = runCatching {
+                experimentalFromJson(prefs.getString("experimental_json", null)?.let(::JSONObject), strict = false)
+            }.getOrDefault(Experimental()),
             setupComplete = prefs.getBoolean("setup_complete", false),
             // Older versions persist setup_complete on first open, even before any step is finished.
             introSeen = prefs.getBoolean("intro_seen", prefs.contains("setup_complete") ||
@@ -203,6 +229,11 @@ class ConfigStore internal constructor(
         return config
     }
 
+    private inline fun <reified T : Enum<T>> prefEnum(key: String, default: T): T {
+        val name = prefs.getString(key, null)
+        return enumValues<T>().firstOrNull { it.name == name } ?: default
+    }
+
     private fun save(config: Config) {
         edit(config).apply()
     }
@@ -217,6 +248,11 @@ class ConfigStore internal constructor(
             putString("theme", config.theme.name)
             putString("theme_colors", config.themeColors.name)
             putBoolean("pure_black", config.pureBlack)
+            putString("shape_style", config.shapeStyle.name)
+            putString("card_style", config.cardStyle.name)
+            putString("theme_font", config.themeFont.name)
+            putBoolean("experimental", config.experimental)
+            putString("experimental_json", experimentalToJson(config.exp).toString())
             putBoolean("setup_complete", config.setupComplete)
             putBoolean("intro_seen", config.introSeen)
             putBoolean("play_fee_ask_seen", config.playFeeAskSeen)

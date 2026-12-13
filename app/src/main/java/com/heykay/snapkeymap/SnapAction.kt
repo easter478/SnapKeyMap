@@ -8,6 +8,8 @@ enum class Gesture(val title: String) {
     DOUBLE("Double press"),
     LONG("Press & hold"),
     TAP_HOLD("Tap, then hold"),
+    /** Experimental. Shown and used only while experimental features are on. */
+    TRIPLE("Triple press"),
 }
 
 enum class Section(val title: String) {
@@ -18,7 +20,13 @@ enum class Section(val title: String) {
 }
 
 /** Built-in things the key can do. [needsService] actions go through the accessibility service. */
-enum class DeviceAction(val label: String, val section: Section, val needsService: Boolean = false) {
+enum class DeviceAction(
+    val label: String,
+    val section: Section,
+    val needsService: Boolean = false,
+    /** Shown in the picker only while experimental features are on. */
+    val experimental: Boolean = false,
+) {
     FLASHLIGHT("Flashlight on / off", Section.PHONE),
     DO_NOT_DISTURB("Do Not Disturb on / off", Section.PHONE),
     SCREENSHOT("Take a screenshot", Section.SCREEN, needsService = true),
@@ -30,6 +38,7 @@ enum class DeviceAction(val label: String, val section: Section, val needsServic
     HOME("Go to home screen", Section.SCREEN, needsService = true),
     BACK("Go back", Section.SCREEN, needsService = true),
     POWER_MENU("Power menu", Section.SCREEN, needsService = true),
+    STOPWATCH("Stopwatch start / stop", Section.PHONE, experimental = true),
     PLAY_PAUSE("Play / pause", Section.MEDIA),
     NEXT_TRACK("Next track", Section.MEDIA),
     PREVIOUS_TRACK("Previous track", Section.MEDIA),
@@ -48,6 +57,56 @@ enum class DeviceAction(val label: String, val section: Section, val needsServic
 
 enum class RingerMode(val label: String) { RING("Ring"), VIBRATE("Vibrate"), SILENT("Silent") }
 
+private val LINK_SCHEME = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*):.*""", RegexOption.DOT_MATCHES_ALL)
+
+/** Schemes that run code or reach files or other apps' hidden screens instead of opening a link. */
+private val BLOCKED_LINK_SCHEMES = setOf("javascript", "vbscript", "file", "data", "intent", "android-app", "jar")
+
+/** The scheme of [url] in lower case, or null if it has none. */
+internal fun linkScheme(url: String): String? = LINK_SCHEME.matchEntire(url.trim())?.groupValues?.get(1)?.lowercase()
+
+/** True if [url] has a scheme and opening it can't run code, read files or start a hidden screen. */
+internal fun isSafeLink(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.length > MAX_LINK_LENGTH || trimmed.any { it.isISOControl() }) return false
+    val scheme = linkScheme(trimmed) ?: return false
+    return scheme !in BLOCKED_LINK_SCHEMES
+}
+
+internal const val MAX_LINK_LENGTH = 2048
+internal const val MAX_TASK_NAME = 100
+internal const val MAX_TIMER_MINUTES = 24 * 60
+
+/** Actions that place a call without the dialer. The app has no call permission, and a backup must not add one. */
+internal val DIRECT_CALL_ACTIONS = setOf(
+    "android.intent.action.CALL",
+    "android.intent.action.CALL_PRIVILEGED",
+    "android.intent.action.CALL_EMERGENCY",
+)
+
+/**
+ * A quick check on a stored shortcut URI before the Android parser sees it. It rejects shortcuts that
+ * point back into SnapKey Map, set a selector, or place a call directly. [ActionRunner] checks the parsed intent again.
+ */
+internal fun isSafeShortcutUri(uri: String, ownPackage: String = APP_PACKAGE): Boolean {
+    if (uri.length > MAX_SHORTCUT_URI_LENGTH) return false
+    val fields = uri.substringAfter("#Intent;", "").split(';')
+    if (fields.any { it.startsWith("SEL") }) return false
+    val action = fields.firstOrNull { it.startsWith("action=") }?.removePrefix("action=")
+    if (action != null && decodeUriField(action) in DIRECT_CALL_ACTIONS) return false
+    val pkg = fields.firstOrNull { it.startsWith("package=") }?.removePrefix("package=")?.let(::decodeUriField)
+    val component = fields.firstOrNull { it.startsWith("component=") }?.removePrefix("component=")?.let(::decodeUriField)
+    if (pkg == ownPackage || component?.substringBefore('/') == ownPackage) return false
+    return true
+}
+
+internal const val MAX_SHORTCUT_URI_LENGTH = 8192
+internal const val APP_PACKAGE = "com.heykay.snapkeymap"
+
+/** Intent.toUri percent-encodes values; decode the few characters a package or action can hold. */
+private fun decodeUriField(value: String): String =
+    runCatching { java.net.URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
+
 sealed interface SnapAction {
     data object NoAction : SnapAction
     data class OpenApp(val packageName: String, val appName: String) : SnapAction
@@ -56,6 +115,16 @@ sealed interface SnapAction {
     data class OpenLink(val url: String) : SnapAction
     data class CallContact(val number: String, val name: String) : SnapAction
     data class Device(val action: DeviceAction) : SnapAction
+    /** Experimental. Runs a Tasker task by name. Tasker must allow external access. */
+    data class TaskerTask(val task: String) : SnapAction
+    /** Experimental. Opens the app, or goes back to the previous app if it's already open. */
+    data class ToggleApp(val packageName: String, val appName: String) : SnapAction
+    /** Experimental. Starts a countdown in the phone's clock app. */
+    data class Timer(val minutes: Int) : SnapAction {
+        init {
+            require(minutes in 1..MAX_TIMER_MINUTES)
+        }
+    }
     data class Ringer(val modes: List<RingerMode>) : SnapAction {
         init {
             require(modes.size in 2..3 && modes.distinct().size == modes.size)
@@ -77,7 +146,14 @@ sealed interface SnapAction {
             is CallContact -> "Call $name"
             is Device -> action.label
             is Ringer -> modes.joinToString(" → ") { it.label }
+            is TaskerTask -> "Tasker: $task"
+            is ToggleApp -> "Open / leave $appName"
+            is Timer -> "Timer: $minutes min"
         }
+
+    /** True for actions that only experimental features offer. */
+    val isExperimental: Boolean
+        get() = this is TaskerTask || this is ToggleApp || this is Timer || (this is Device && action.experimental)
 
     /** [label] for TalkBack, which reads "→" aloud as "right arrow". */
     val spokenLabel: String
@@ -93,6 +169,9 @@ sealed interface SnapAction {
             is CallContact -> json.put("type", "contact").put("number", number).put("name", name)
             is Device -> json.put("type", "device").put("action", action.name)
             is Ringer -> json.put("type", "ringer").put("modes", JSONArray(modes.map { it.name }))
+            is TaskerTask -> json.put("type", "tasker").put("task", task)
+            is ToggleApp -> json.put("type", "toggleApp").put("package", packageName).put("name", appName)
+            is Timer -> json.put("type", "timer").put("minutes", minutes)
         }
         return json.toString()
     }
@@ -105,8 +184,9 @@ sealed interface SnapAction {
                 when (json.getString("type")) {
                     "none" -> NoAction
                     "app" -> OpenApp(json.getString("package"), json.getString("name"))
-                    "shortcut" -> OpenShortcut(json.getString("uri"), json.getString("name"))
-                    "link" -> OpenLink(json.getString("url"))
+                    "shortcut" -> json.getString("uri").takeIf { isSafeShortcutUri(it) }
+                        ?.let { OpenShortcut(it, json.getString("name")) }
+                    "link" -> json.getString("url").takeIf(::isSafeLink)?.let { OpenLink(it.trim()) }
                     "contact" -> CallContact(json.getString("number"), json.getString("name"))
                     "device" -> when (val name = json.getString("action")) {
                         "RINGER_CYCLE" -> Ringer(RingerMode.entries.toList())
@@ -118,6 +198,11 @@ sealed interface SnapAction {
                         val modes = json.getJSONArray("modes")
                         Ringer(List(modes.length()) { RingerMode.valueOf(modes.getString(it)) })
                     }
+                    "tasker" -> json.getString("task").trim().takeIf { it.isNotEmpty() && it.length <= MAX_TASK_NAME }
+                        ?.let(::TaskerTask)
+                    "toggleApp" -> json.getString("package").takeIf(::isPackageName)
+                        ?.let { ToggleApp(it, json.getString("name")) }
+                    "timer" -> Timer(json.getInt("minutes"))
                     else -> null
                 }
             }.getOrNull()

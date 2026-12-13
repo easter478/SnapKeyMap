@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -27,6 +28,19 @@ import rikka.shizuku.Shizuku
 enum class DetectionSource { KEY_EVENT, PRECISE_INPUT, SYSTEM_LOG }
 
 internal const val DETECTION_HISTORY_SIZE = 20
+internal const val ACTIVITY_HISTORY_SIZE = 50
+
+/** Experimental gesture haptics: one tick per press, a long buzz for holds. */
+internal fun gestureVibrationTimings(gesture: Gesture): LongArray = when (gesture) {
+    Gesture.SINGLE -> longArrayOf(0, 30)
+    Gesture.DOUBLE -> longArrayOf(0, 30, 90, 30)
+    Gesture.TRIPLE -> longArrayOf(0, 30, 90, 30, 90, 30)
+    Gesture.LONG -> longArrayOf(0, 220)
+    Gesture.TAP_HOLD -> longArrayOf(0, 30, 120, 220)
+}
+
+internal fun gestureVibration(gesture: Gesture): VibrationEffect =
+    VibrationEffect.createWaveform(gestureVibrationTimings(gesture), -1)
 
 internal fun appendDetection(history: List<SnapEngine.Detected>, d: SnapEngine.Detected): List<SnapEngine.Detected> =
     (history + d).takeLast(DETECTION_HISTORY_SIZE)
@@ -379,9 +393,7 @@ object SnapEngine {
         val config = store.config.value
         if (!preciseState.value || !KeyMatching.matches(config.keyBinding(), KeySample.Input(event))) return
         if (ignored) return
-        inputGestures.wantsDouble = config.action(Gesture.DOUBLE) != SnapAction.NoAction
-        inputGestures.wantsLong = config.action(Gesture.LONG) != SnapAction.NoAction
-        inputGestures.wantsTapHold = config.action(Gesture.TAP_HOLD) != SnapAction.NoAction
+        inputGestures.configure(config, holdsWork = true)
         markKeySeen()
         if (event.down) inputGestures.down() else inputGestures.up()
     }
@@ -451,9 +463,7 @@ object SnapEngine {
     /** Known Oppo logs report edges; other learned logs retain the silence-based fallback. */
     private fun onLogKeyLine(timestamp: String, explicitEdges: Boolean) {
         val config = store.config.value
-        logGestures.wantsDouble = config.action(Gesture.DOUBLE) != SnapAction.NoAction
-        logGestures.wantsLong = (explicitEdges || config.holdRepeats) && config.action(Gesture.LONG) != SnapAction.NoAction
-        logGestures.wantsTapHold = (explicitEdges || config.holdRepeats) && config.action(Gesture.TAP_HOLD) != SnapAction.NoAction
+        logGestures.configure(config, holdsWork = explicitEdges || config.holdRepeats)
         if (explicitEdges) {
             inputPressed = false
             oplusEdges.accept(timestamp)
@@ -483,9 +493,7 @@ object SnapEngine {
         }
         val config = store.config.value
         if (!config.enabled || !KeyMatching.matches(config.keyBinding(), sample)) return false
-        keyGestures.wantsDouble = config.action(Gesture.DOUBLE) != SnapAction.NoAction
-        keyGestures.wantsLong = config.action(Gesture.LONG) != SnapAction.NoAction
-        keyGestures.wantsTapHold = config.action(Gesture.TAP_HOLD) != SnapAction.NoAction
+        keyGestures.configure(config, holdsWork = true)
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
                 markKeySeen()
@@ -510,17 +518,66 @@ object SnapEngine {
         historyState.value = appendDetection(historyState.value, detected)
         lastDetected.value = detected
         val config = store.config.value
-        if (foregroundApp in config.pausedApps) return
-        if (gesture in config.unlockedOnly && app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-        val action = config.action(gesture)
+        if (foregroundApp in config.pausedApps) {
+            recordActivity(gesture, null, "Paused in this app")
+            return
+        }
+        if (gesture in config.unlockedOnly && app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            recordActivity(gesture, null, "Skipped: phone locked")
+            return
+        }
+        val screenOn = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val minute = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        val resolved = config.resolveAction(gesture, foregroundApp, screenOn, minute)
+        val action = resolved.action
+        recordActivity(gesture, resolved, null)
         if (action == SnapAction.NoAction) return
-        if (action !is SnapAction.Ringer) buzz()
-        ActionRunner.run(SnapAccessibilityService.instance ?: app, action)
+        if (action !is SnapAction.Ringer) buzz(gesture, config)
+        ActionRunner.run(SnapAccessibilityService.instance ?: app, action, foreground = foregroundApp)
     }
 
-    private fun buzz() {
+    /** Experimental: what each gesture did, newest last, for the history page. Kept in memory only. */
+    data class ActivityEntry(
+        val gesture: Gesture,
+        val wallTimeMs: Long,
+        val actionLabel: String,
+        val source: ActionSource?,
+        val app: String?,
+    )
+
+    private val activityState = MutableStateFlow<List<ActivityEntry>>(emptyList())
+    val activity: StateFlow<List<ActivityEntry>> = activityState.asStateFlow()
+
+    fun clearActivity() {
+        activityState.value = emptyList()
+    }
+
+    private fun recordActivity(gesture: Gesture, resolved: ResolvedAction?, note: String?) {
+        if (!store.config.value.experimental) return
+        val entry = ActivityEntry(
+            gesture = gesture,
+            wallTimeMs = System.currentTimeMillis(),
+            actionLabel = note ?: resolved?.action?.label ?: "",
+            source = resolved?.source,
+            app = foregroundApp,
+        )
+        activityState.value = (activityState.value + entry).takeLast(ACTIVITY_HISTORY_SIZE)
+    }
+
+    private fun GestureDetector.configure(config: Config, holdsWork: Boolean) {
+        wantsDouble = config.mayUse(Gesture.DOUBLE)
+        wantsLong = holdsWork && config.mayUse(Gesture.LONG)
+        wantsTapHold = holdsWork && config.mayUse(Gesture.TAP_HOLD)
+        wantsTriple = config.mayUse(Gesture.TRIPLE)
+    }
+
+    private fun buzz(gesture: Gesture, config: Config) {
         val vibrator = app.getSystemService(Vibrator::class.java) ?: return
-        vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+        if (!config.experimental || !config.exp.gestureHaptics) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            return
+        }
+        vibrator.vibrate(gestureVibration(gesture))
     }
 
     internal fun beginTeaching(): TeachingHandle {

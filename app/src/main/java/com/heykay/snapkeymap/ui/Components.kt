@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,7 +23,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.heykay.snapkeymap.CardStyle
 import com.heykay.snapkeymap.DeviceAction
 import com.heykay.snapkeymap.Gesture
 import com.heykay.snapkeymap.R
@@ -135,6 +136,7 @@ fun gestureIcon(gesture: Gesture): ImageVector = when (gesture) {
     Gesture.DOUBLE -> Icons.Rounded.Repeat
     Gesture.LONG -> Icons.Rounded.Timer
     Gesture.TAP_HOLD -> Icons.Rounded.Timer
+    Gesture.TRIPLE -> Icons.Rounded.Repeat
 }
 
 fun actionIcon(action: SnapAction): ImageVector = when (action) {
@@ -144,6 +146,9 @@ fun actionIcon(action: SnapAction): ImageVector = when (action) {
     is SnapAction.OpenLink -> Icons.Rounded.Link
     is SnapAction.CallContact -> Icons.Rounded.Call
     is SnapAction.Ringer -> Icons.Rounded.Vibration
+    is SnapAction.TaskerTask -> Icons.Rounded.Bolt
+    is SnapAction.ToggleApp -> Icons.Rounded.Apps
+    is SnapAction.Timer -> Icons.Rounded.Timer
     is SnapAction.Device -> when (action.action) {
         DeviceAction.FLASHLIGHT -> Icons.Rounded.FlashlightOn
         DeviceAction.DO_NOT_DISTURB -> Icons.Rounded.DoNotDisturbOn
@@ -170,6 +175,7 @@ fun actionIcon(action: SnapAction): ImageVector = when (action) {
         DeviceAction.BLUETOOTH_SETTINGS -> Icons.Rounded.Bluetooth
         DeviceAction.NFC_PANEL -> Icons.Rounded.Nfc
         DeviceAction.INTERNET_PANEL -> Icons.Rounded.Wifi
+        DeviceAction.STOPWATCH -> Icons.Rounded.Timer
     }
 }
 
@@ -186,11 +192,34 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 /** The card that groups settings rows and content blocks, in one tone on every screen. */
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        content = content,
-    )
+    SnapCard(MaterialTheme.colorScheme.surfaceContainerLow, modifier.fillMaxWidth(), content)
+}
+
+/**
+ * A card in the style chosen on the Themes page. Filled cards use [container]; outlined cards keep the
+ * page colour behind a thin line; raised cards add a soft shadow.
+ */
+@Composable
+fun SnapCard(container: Color, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    when (LocalSnapStyle.current.cardStyle) {
+        CardStyle.FILLED -> Card(
+            modifier = modifier,
+            colors = CardDefaults.cardColors(containerColor = container),
+            content = content,
+        )
+        CardStyle.OUTLINED -> Card(
+            modifier = modifier,
+            colors = CardDefaults.cardColors(containerColor = container.copy(alpha = 0.35f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            content = content,
+        )
+        CardStyle.ELEVATED -> Card(
+            modifier = modifier,
+            colors = CardDefaults.cardColors(containerColor = container),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            content = content,
+        )
+    }
 }
 
 /** A text button whose label lines up with the text above it. Material pads text button labels by 12 dp. */
@@ -209,7 +238,7 @@ fun NoteCard(
     container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     actions: (@Composable () -> Unit)? = null,
 ) {
-    Card(modifier = modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
+    SnapCard(container, modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
